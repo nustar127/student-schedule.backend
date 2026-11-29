@@ -55,3 +55,42 @@ Content-Type: application/json
 
 ### 9. Получить историю заметок — ожидаем 200
 GET http://localhost:3000/api/notes
+
+### 10. Статистика заметок по предметам — 200
+GET http://localhost:3000/api/notes/stats
+
+### 11. Редактирование своей заметки — 200
+PATCH http://localhost:3000/api/notes/1
+Content-Type: application/json
+
+{
+  "text": "Повторить тему перед контрольной — обновлено",
+  "author": "гость"
+}
+
+### 12. Редактирование чужой заметки — 403
+PATCH http://localhost:3000/api/notes/1
+Content-Type: application/json
+
+{
+  "text": "Попытка изменить чужую заметку",
+  "author": "другой пользователь"
+}
+
+### 13. Пустой текст — 400
+PATCH http://localhost:3000/api/notes/1
+Content-Type: application/json
+
+{
+  "text": "",
+  "author": "гость"
+}
+
+### 14. Несуществующая заметка — 404
+PATCH http://localhost:3000/api/notes/999
+Content-Type: application/json
+
+{
+  "text": "Новая версия",
+  "author": "гость"
+}
