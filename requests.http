@@ -1,0 +1,57 @@
+### 1. Получить все занятия — ожидаем 200
+GET http://localhost:3000/api/lessons
+
+
+### 2. Получить занятия за понедельник — ожидаем 200
+GET http://localhost:3000/api/lessons?day=Понедельник
+
+
+### 3. Получить занятие с id = 3 — ожидаем 200
+GET http://localhost:3000/api/lessons/3
+
+
+### 4. Получить несуществующее занятие — ожидаем 404
+GET http://localhost:3000/api/lessons/999
+
+
+### 5. Создать заметку — ожидаем 201
+POST http://localhost:3000/api/notes
+Content-Type: application/json
+
+{
+  "lessonId": 3,
+  "text": "Повторить тему перед контрольной"
+}
+
+
+### 6. Заметка без текста — ожидаем 400
+POST http://localhost:3000/api/notes
+Content-Type: application/json
+
+{
+  "lessonId": 3
+}
+
+
+### 7. Заметка с несуществующим занятием — ожидаем 404
+POST http://localhost:3000/api/notes
+Content-Type: application/json
+
+{
+  "lessonId": 999,
+  "text": "Подготовиться к занятию"
+}
+
+
+### 8. Неверный тип lessonId — ожидаем 400
+POST http://localhost:3000/api/notes
+Content-Type: application/json
+
+{
+  "lessonId": "3",
+  "text": "Повторить материал"
+}
+
+
+### 9. Получить историю заметок — ожидаем 200
+GET http://localhost:3000/api/notes
