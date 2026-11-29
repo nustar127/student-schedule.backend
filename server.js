@@ -1,7 +1,9 @@
 const express = require("express");
 const cors = require("cors");
+const { db } = require("./db");
 
 const app = express();
+const PORT = 3000;
 
 function logger(req, res, next) {
   const time = new Date().toLocaleTimeString("ru-RU");
@@ -13,87 +15,88 @@ app.use(logger);
 app.use(cors());
 app.use(express.json());
 
-const PORT = 3000;
+function findLesson(id) {
+  return db
+    .prepare(
+      `
+    SELECT
+      id,
+      title,
+      type,
+      teacher,
+      room,
+      time,
+      end_time AS endTime,
+      day
+    FROM lessons
+    WHERE id = ?
+  `,
+    )
+    .get(id);
+}
 
-app.use(cors());
-app.use(express.json());
-
-const lessons = [
-  {
-    id: 1,
-    title: "Математика",
-    type: "Лекция",
-    teacher: "Иванов И.И.",
-    room: "101",
-    time: "09:00",
-    endTime: "10:30",
-    day: "Понедельник",
-  },
-  {
-    id: 2,
-    title: "Программирование",
-    type: "Практика",
-    teacher: "Петров П.П.",
-    room: "203",
-    time: "11:00",
-    endTime: "12:30",
-    day: "Понедельник",
-  },
-  {
-    id: 3,
-    title: "Базы данных",
-    type: "Лабораторная",
-    teacher: "Сидоров С.С.",
-    room: "305",
-    time: "09:00",
-    endTime: "10:30",
-    day: "Вторник",
-  },
-  {
-    id: 4,
-    title: "Веб-разработка",
-    type: "Практика",
-    teacher: "Кузнецов А.А.",
-    room: "204",
-    time: "11:00",
-    endTime: "12:30",
-    day: "Среда",
-  },
-  {
-    id: 5,
-    title: "Компьютерные сети",
-    type: "Лекция",
-    teacher: "Смирнов Д.Д.",
-    room: "110",
-    time: "13:00",
-    endTime: "14:30",
-    day: "Четверг",
-  },
-  {
-    id: 6,
-    title: "Операционные системы",
-    type: "Лабораторная",
-    teacher: "Волков В.В.",
-    room: "220",
-    time: "10:00",
-    endTime: "11:30",
-    day: "Пятница",
-  },
-];
-
-const notes = [];
+function findNote(id) {
+  return db
+    .prepare(
+      `
+    SELECT
+      n.id,
+      n.lesson_id AS lessonId,
+      n.text,
+      n.created_at AS createdAt
+    FROM notes n
+    JOIN lessons l ON l.id = n.lesson_id
+    WHERE n.id = ?
+  `,
+    )
+    .get(id);
+}
 
 app.get("/api/lessons", (req, res) => {
-  const { day } = req.query;
+  const day = String(req.query.day ?? "").trim();
 
-  const result = day ? lessons.filter((lesson) => lesson.day === day) : lessons;
+  const lessons = day
+    ? db
+        .prepare(
+          `
+        SELECT
+          id,
+          title,
+          type,
+          teacher,
+          room,
+          time,
+          end_time AS endTime,
+          day
+        FROM lessons
+        WHERE day = ?
+        ORDER BY id
+      `,
+        )
+        .all(day)
+    : db
+        .prepare(
+          `
+        SELECT
+          id,
+          title,
+          type,
+          teacher,
+          room,
+          time,
+          end_time AS endTime,
+          day
+        FROM lessons
+        ORDER BY id
+      `,
+        )
+        .all();
 
-  res.json(result);
+  res.json(lessons);
 });
 
 app.get("/api/lessons/:id", (req, res) => {
-  const id = Number(req.params.id);
-  const lesson = lessons.find((item) => item.id === id);
+  const lesson = findLesson(Number(req.params.id));
 
   if (!lesson) {
     return res.status(404).json({
@@ -113,7 +116,7 @@ app.post("/api/notes", (req, res) => {
     });
   }
 
-  const { lessonId, text: noteText } = body;
+  const { lessonId, text, author } = body;
 
   if (!Number.isInteger(lessonId)) {
     return res.status(400).json({
@@ -121,7 +124,9 @@ app.post("/api/notes", (req, res) => {
     });
   }
 
-  const lesson = lessons.find((item) => item.id === lessonId);
+  const lesson = db
+    .prepare("SELECT id FROM lessons WHERE id = ?")
+    .get(lessonId);
 
   if (!lesson) {
     return res.status(404).json({
@@ -129,36 +134,133 @@ app.post("/api/notes", (req, res) => {
     });
   }
 
-  if (typeof noteText !== "string" || !noteText.trim()) {
+  if (typeof text !== "string" || !text.trim()) {
     return res.status(400).json({
       error: "Текст заметки обязателен",
     });
   }
 
-  if (noteText.length > 500) {
+  if (text.length > 500) {
     return res.status(400).json({
       error: "Текст заметки не должен превышать 500 символов",
     });
   }
 
-  const note = {
-    id: notes.length + 1,
-    lessonId,
-    text: noteText.trim(),
-    createdAt: new Date().toISOString(),
-  };
+  const noteAuthor =
+    typeof author === "string" && author.trim() ? author.trim() : "гость";
 
-  notes.push(note);
+  try {
+    const result = db
+      .prepare(
+        `
+      INSERT INTO notes (lesson_id, text, author)
+      VALUES (?, ?, ?)
+    `,
+      )
+      .run(lessonId, text.trim(), noteAuthor);
 
-  res.status(201).json(note);
+    res.status(201).json(findNote(result.lastInsertRowid));
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      error: "Не удалось создать заметку",
+    });
+  }
 });
 
 app.get("/api/notes", (req, res) => {
+  const notes = db
+    .prepare(
+      `
+    SELECT
+      n.id,
+      n.lesson_id AS lessonId,
+      l.title AS lessonTitle,
+      n.text,
+      n.created_at AS createdAt
+    FROM notes n
+    JOIN lessons l ON l.id = n.lesson_id
+    ORDER BY n.id DESC
+  `,
+    )
+    .all();
+
   res.json(notes);
 });
 
-app.listen(PORT, () => {
-  console.log(`Server started: http://localhost:${PORT}`);
+app.get("/api/notes/stats", (req, res) => {
+  const stats = db
+    .prepare(
+      `
+    SELECT
+      l.title AS subject,
+      COUNT(n.id) AS notesCount
+    FROM lessons l
+    LEFT JOIN notes n ON n.lesson_id = l.id
+    GROUP BY l.id
+    ORDER BY notesCount DESC, l.id
+  `,
+    )
+    .all();
+
+  res.json(stats);
+});
+
+app.patch("/api/notes/:id", (req, res) => {
+  const id = Number(req.params.id);
+
+  const note = db
+    .prepare(
+      `
+    SELECT *
+    FROM notes
+    WHERE id = ?
+  `,
+    )
+    .get(id);
+
+  if (!note) {
+    return res.status(404).json({
+      error: "Заметка не найдена",
+    });
+  }
+
+  const { text, author } = req.body ?? {};
+
+  if (typeof text !== "string" || !text.trim()) {
+    return res.status(400).json({
+      error: "Текст заметки обязателен",
+    });
+  }
+
+  if (text.length > 500) {
+    return res.status(400).json({
+      error: "Текст заметки не должен превышать 500 символов",
+    });
+  }
+
+  if (typeof author !== "string" || author.trim() !== note.author) {
+    return res.status(403).json({
+      error: "Это чужая заметка",
+    });
+  }
+
+  if (text.trim() === note.text) {
+    return res.status(409).json({
+      error: "Текст заметки не изменился",
+    });
+  }
+
+  db.prepare(
+    `
+    UPDATE notes
+    SET text = ?
+    WHERE id = ?
+  `,
+  ).run(text.trim(), id);
+
+  res.json(findNote(id));
 });
 
 app.use((req, res) => {
@@ -179,4 +281,8 @@ app.use((err, req, res, next) => {
   res.status(500).json({
     error: "Внутренняя ошибка сервера",
   });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server started: http://localhost:${PORT}`);
 });
